@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Djy Xapzin - Midnight In Pitory</title>
+    <!-- Load Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Lucide Icons for social media -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <style>
+        /* Custom font and base styles */
+        body {
+            font-family: 'Inter', sans-serif;
+            color: #e5e7eb;
+            background-color: #0d1117; /* Explicit base dark background */
+            position: relative; /* Set position context for the background canvas */
+            /* Removed background image properties from body */
+        }
+        
+        /* 1. DEDICATED BACKGROUND ELEMENT FOR RELIABILITY */
+        #background-canvas {
+            /* Using the file ID that was known to work in the <img> tag */
+            background-image: url("uploaded:Red Light Bold Music Album Cover Art (2).jpg-2c5380cb-ef0a-4040-bd1a-6ea28fb675e6"); 
+            background-size: cover; /* Ensures image covers the viewport */
+            background-position: center; /* Start centered */
+            background-attachment: fixed; /* Locks the background, allowing content to scroll over it */
+            animation: backgroundPanZoom 60s infinite alternate linear; /* Slow, hypnotic movement */
+            /* Ensure it covers the full document size */
+            min-height: 100vh;
+        }
+
+        /* Keyframe for the slow background movement */
+        @keyframes backgroundPanZoom {
+            0% {
+                background-size: 110%; /* Subtle zoom in */
+                background-position: 50% 50%; /* Start centered */
+            }
+            100% {
+                background-size: 100%; /* Subtle zoom out */
+                background-position: 55% 55%; /* Slight pan to the right/bottom */
+            }
+        }
+
+        /* Ensure all sections have a dark, slightly opaque background for readability against the detailed image */
+        .content-section {
+            background-color: rgba(13, 17, 23, 0.95); /* Deep dark background with high opacity */
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.8);
+        }
+
+        /* Define the new Neon Red color classes based on the album art */
+        .text-neon-red {
+            color: #E60000; /* Neon Red */
+        }
+        .border-neon-red {
+            border-color: #E60000;
+        }
+        .shadow-neon-red {
+            /* Creates a red glow effect, mimicking the tail lights */
+            box-shadow: 0 0 15px rgba(230, 0, 0, 0.7);
+        }
+        /* Style for the generated content box and message box */
+        #generated-bio-output, #submission-message, #featured-voiceover {
+            min-height: 80px;
+            padding: 16px;
+            margin-top: 16px;
+            background-color: #1f2937; /* Darker gray background */
+            border-left: 4px solid #E60000; /* Neon Red border accent */
+            border-radius: 0.5rem;
+            color: #e5e7eb;
+            white-space: pre-wrap;
+            font-size: 0.95rem;
+        }
+        .loading-animation {
+            border-top-color: #E60000;
+            -webkit-animation: spinner 0.8s linear infinite;
+            animation: spinner 0.8s linear infinite;
+        }
+        @keyframes spinner {
+            to {transform: rotate(360deg);}
+        }
+
+        /* 2. SMOOTH TRANSITIONS FOR INTERACTIVE ELEMENTS */
+        .transition-all-300 {
+            transition: all 300ms cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .hover\:scale-105:hover {
+            transform: scale(1.05);
+        }
+
+        /* Apply smooth transition to all links and buttons for a premium feel */
+        a, button, .hover\:border-neon-red, .hover\:bg-red-700 {
+            transition: all 300ms cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body class="min-h-screen">
+
+    <!-- Dedicated Background Element for better control and reliability -->
+    <div id="background-canvas" class="absolute inset-0 w-full h-full"></div>
+
+    <!-- Global API Configuration and Utilities -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, onSnapshot, serverTimestamp, where, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // setLogLevel('Debug'); // Uncomment this line to see Firebase logs in the console
+
+        const API_KEY = ""; // Placeholder for Gemini API Key
+        const GEMINI_TEXT_MODEL = 'gemini-2.5-flash-preview-05-20';
+        const MAX_RETRIES = 5;
+
+        // Global Firebase Variables
+        let db;
+        let auth;
+        let currentUserId = null;
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+
+        // ------------------ FIREBASE INITIALIZATION ------------------
+        try {
+            const app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            // Handle initial authentication
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    currentUserId = user.uid;
+                } else if (typeof __initial_auth_token !== 'undefined') {
+                    // Sign in with custom token if available
+                    try {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                        currentUserId = auth.currentUser.uid;
+                    } catch (error) {
+                        console.error("Error signing in with custom token:", error);
+                        await signInAnonymously(auth);
+                        currentUserId = auth.currentUser.uid;
+                    }
+                } else {
+                    // Sign in anonymously if no token is available
+                    await signInAnonymously(auth);
+                    currentUserId = auth.currentUser.uid;
+                }
+                
+                if (currentUserId) {
+                    document.getElementById('user-id-display').textContent = `User ID: ${currentUserId}`;
+                    setupVoiceoverListener();
+                }
+            });
+        } catch (error) {
+            console.error("Firebase initialization failed:", error);
+        }
+
+        // ------------------ FIREBASE CONTEST LOGIC ------------------
+
+        /**
+         * Saves a new voiceover submission to Firestore.
+         */
+        async function saveVoiceoverSubmission(event) {
+            event.preventDefault();
+            
+            if (!db || !currentUserId) {
+                console.error("Database or User ID not ready.");
+                document.getElementById('submission-message').textContent = 'Error: Cannot submit. Please wait for the app to load.';
+                return;
+            }
+
+            const nameInput = document.getElementById('fan-name');
+            const linkInput = document.getElementById('audio-link');
+            const messageElement = document.getElementById('submission-message');
+            const submitButton = document.getElementById('submit-voiceover-btn');
+
+            const fanName = nameInput.value.trim();
+            const audioLink = linkInput.value.trim();
+            
+            if (!fanName || !audioLink) {
+                messageElement.textContent = 'Please fill out both your name and the audio link.';
+                return;
+            }
+
+            try {
+                submitButton.disabled = true;
+                submitButton.innerHTML = '<div class="w-4 h-4 border-2 border-white rounded-full loading-animation inline-block mr-2"></div> Submitting...';
+
+                const submissionsRef = collection(db, `artifacts/${appId}/public/data/voiceovers`);
+                
+                await addDoc(submissionsRef, {
+                    name: fanName,
+                    link: audioLink,
+                    isFeatured: false, // Default to not featured
+                    timestamp: serverTimestamp(),
+                    userId: currentUserId 
+                });
+
+                messageElement.textContent = 'Submission successful! Thank you for the buzz. We will review it soon.';
+                nameInput.value = '';
+                linkInput.value = '';
+
+            } catch (e) {
+                console.error("Error adding document: ", e);
+                messageElement.textContent = `Error submitting: ${e.message}. Please try again.`;
+            } finally {
+                submitButton.disabled = false;
+                submitButton.innerHTML = 'Submit Voiceover';
+            }
+        }
+
+        /**
+         * Listens for the currently featured voiceover and updates the UI.
+         */
+        function setupVoiceoverListener() {
+            if (!db) {
+                console.error("Database not ready for listener setup.");
+                return;
+            }
+            
+            const featuredElement = document.getElementById('featured-voiceover');
+            const featuredAudioPlayer = document.getElementById('featured-audio-player');
+            const featuredByElement = document.getElementById('featured-by');
+
+            // Query for the featured voiceover (limit 1)
+            const q = query(collection(db, `artifacts/${appId}/public/data/voiceovers`), where("isFeatured", "==", true));
+
+            onSnapshot(q, (snapshot) => {
+                if (snapshot.empty) {
+                    featuredElement.textContent = 'No featured voiceover yet! Submit yours to be considered.';
+                    featuredAudioPlayer.src = '';
+                    featuredAudioPlayer.classList.add('hidden');
+                    featuredByElement.classList.add('hidden');
+                } else {
+                    const featuredDoc = snapshot.docs[0].data();
+                    
+                    featuredElement.textContent = 'The official voice of the "Midnight In Pitory" drop is here!';
+                    
+                    featuredAudioPlayer.src = featuredDoc.link;
+                    featuredAudioPlayer.classList.remove('hidden');
+                    featuredByElement.textContent = `Featured by: ${featuredDoc.name}`;
+                    featuredByElement.classList.remove('hidden');
+                }
+            }, (error) => {
+                console.error("Error listening to voiceovers:", error);
+                featuredElement.textContent = 'Error loading featured content.';
+            });
+        }
+
+
+        // ------------------ GEMINI API FEATURE LOGIC ------------------
+        
+        /**
+         * Generic function to call the Gemini API with exponential backoff.
+         */
+        async function fetchWithRetry(apiUrl, payload) {
+            for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        return await response.json();
+                    } else if (response.status === 429 && attempt < MAX_RETRIES - 1) {
+                        const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue;
+                    } else {
+                        throw new Error(`API request failed with status: ${response.status}`);
+                    }
+                } catch (error) {
+                    if (attempt === MAX_RETRIES - 1) {
+                        console.error("Gemini API call failed after multiple retries:", error);
+                        throw error;
+                    }
+                    const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+        // AI Bio Writer (Text Generation)
+        async function generateBioPitch() {
+            const bioText = document.getElementById('core-bio-text').textContent;
+            const outputElement = document.getElementById('generated-bio-output');
+            const button = document.getElementById('generate-bio-btn');
+            
+            outputElement.textContent = '';
+            button.disabled = true;
+            button.innerHTML = '<div class="w-4 h-4 border-2 border-white rounded-full loading-animation inline-block mr-2"></div> Generating...';
+
+            const userQuery = `Djy Xapzin's biography is: "${bioText}". Based on this, write a short, punchy, 2-3 sentence pitch or press summary suitable for a social media caption or event poster. The tone must be high-energy, confident, and focus on his "New Age Bacardi" sound.`;
+            
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: {
+                    parts: [{ text: "Act as a professional music marketer and copywriter for the South African Amapiano and Bacardi scene." }]
+                },
+            };
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_TEXT_MODEL}:generateContent?key=${API_KEY}`;
+
+            try {
+                const result = await fetchWithRetry(apiUrl, payload);
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "Could not generate pitch. Please try again.";
+                outputElement.textContent = text.trim();
+            } catch (error) {
+                outputElement.textContent = "Error: Failed to connect to AI service. Check the console for details.";
+            } finally {
+                button.disabled = false;
+                button.innerHTML = '✨ Generate Quick Pitch';
+            }
+        }
+        
+        // Initial setup
+        window.onload = function () {
+            lucide.createIcons();
+            document.getElementById('year').textContent = new Date().getFullYear();
+
+            // Mobile Menu Toggle Logic
+            const menuToggle = document.getElementById('menu-toggle');
+            const mobileMenu = document.getElementById('mobile-menu');
+
+            menuToggle.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+            // Close menu when a link is clicked
+            mobileMenu.querySelectorAll('a').forEach(link => {
+                link.addEventListener('click', () => {
+                    mobileMenu.classList.add('hidden');
+                });
+            });
+
+            // Attach submission function to the form
+            document.getElementById('voiceover-form').addEventListener('submit', saveVoiceoverSubmission);
+
+             // Attach AI pitch generator
+            document.getElementById('generate-bio-btn').addEventListener('click', generateBioPitch);
+        }
+    </script>
+
+    <!-- Header Navigation -->
+    <header class="sticky top-0 z-50 bg-gray-900/90 backdrop-blur-sm shadow-lg">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex justify-between items-center">
+            <a href="#home" class="text-xl font-extrabold tracking-widest text-white hover:text-neon-red transition-all-300">DJY XAPZIN</a>
+            <nav class="hidden md:flex space-x-8 font-medium">
+                <a href="#music" class="text-gray-300 hover:text-neon-red transition-all-300">Music</a>
+                <a href="#bio" class="text-gray-300 hover:text-neon-red transition-all-300">Biography</a>
+                <a href="#contact" class="text-gray-300 hover:text-neon-red transition-all-300">Contact</a>
+            </nav>
+            <button id="menu-toggle" class="md:hidden p-2 rounded-lg hover:bg-gray-800 transition-all-300">
+                <svg data-lucide="menu" class="w-6 h-6 text-neon-red"></svg>
+            </button>
+        </div>
+        <!-- Mobile Menu -->
+        <div id="mobile-menu" class="hidden md:hidden bg-gray-900/95">
+            <a href="#music" class="block px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 transition-all-300" onclick="document.getElementById('mobile-menu').classList.add('hidden')">Music</a>
+            <a href="#bio" class="block px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 transition-all-300" onclick="document.getElementById('mobile-menu').classList.add('hidden')">Biography</a>
+            <a href="#contact" class="block px-4 py-2 text-sm text-gray-300 hover:bg-gray-800 transition-all-300" onclick="document.getElementById('mobile-menu').classList.add('hidden')">Contact</a>
+        </div>
+    </header>
+
+    <!-- Hero Section -->
+    <section id="home" class="relative overflow-hidden pt-24 pb-32 md:pt-40 md:pb-48 text-center content-section bg-black/50">
+        <div class="relative z-10 max-w-4xl mx-auto px-4">
+            <h1 class="text-6xl sm:text-7xl lg:text-9xl font-black uppercase mb-4 tracking-tighter text-white animate-fade-in-down">
+                Djy <span class="text-neon-red drop-shadow-neon-red">Xapzin</span>
+            </h1>
+            <p class="text-2xl sm:text-3xl text-gray-300 font-light mb-10 border-b border-t border-neon-red/50 py-2 inline-block px-8 transition-all-300">
+                Midnight In Pitory | Amapiano & Bacardi Specialist
+            </p>
+            <!-- Pre-Save Link with corrected spelling -->
+            <a href="https://tunelink.co/djy-xapzin/midnight-in-pitory" target="_blank" class="inline-flex items-center px-8 py-4 bg-red-700 text-white font-bold text-lg rounded-full shadow-lg shadow-neon-red hover:bg-red-600 transition-all-300 transform hover:scale-105">
+                <svg data-lucide="bell" class="w-5 h-5 mr-3"></svg>
+                Pre-Save "Midnight In Pitory" Now
+            </a>
+            <!-- Display User ID for debugging/management purposes -->
+            <p id="user-id-display" class="mt-4 text-xs text-gray-500 font-mono"></p>
+        </div>
+    </section>
+
+    <main class="max-w-7xl mx-auto">
+        
+        <!-- Music / Releases Section (Includes Voiceover Contest Feature) -->
+        <section id="music" class="py-20 px-4 sm:px-6 lg:px-8 content-section rounded-b-xl">
+            <h2 class="text-5xl font-extrabold mb-12 text-center text-white">Latest Releases & Contest</h2>
+            
+            <div class="grid lg:grid-cols-3 gap-8">
+                <!-- Featured Release Placeholder (Album Art) -->
+                <div class="bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-gray-700 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <!-- Corrected spelling -->
+                    <h3 class="text-2xl font-bold mb-3 text-neon-red">Featured: Midnight In Pitory</h3>
+                    <p class="text-gray-400 mb-4">New Single - The haunting sound of Pitory after dark.</p>
+                    <!-- Album art uses a subtle hover effect -->
+                    <div class="aspect-square bg-gray-900 flex items-center justify-center rounded-lg overflow-hidden transition-all-300">
+                         <!-- Corrected alt text spelling -->
+                         <img src="uploaded:Red Light Bold Music Album Cover Art (2).jpg-2c5380cb-ef0a-4040-bd1a-6ea28fb675e6" alt="Midnight In Pitory Album Art" class="w-full h-full object-cover transition-all-300 hover:scale-[1.03]">
+                    </div>
+                    <!-- Pre-Save Link with corrected spelling -->
+                    <a href="https://tunelink.co/djy-xapzin/midnight-in-pitory" target="_blank" class="mt-4 block text-center text-sm font-medium text-neon-red hover:text-red-400 transition-all-300">Pre-Save Now</a>
+                </div>
+
+                <!-- Fan Voiceover Submission Form -->
+                <div class="lg:col-span-2 bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-neon-red/50 flex flex-col transition-all-300">
+                    <h3 class="text-3xl font-bold mb-4 text-white flex items-center">
+                        <svg data-lucide="mic-2" class="w-7 h-7 mr-2 text-neon-red"></svg>
+                        Fan Voiceover Contest
+                    </h3>
+                    <p class="text-gray-400 mb-6">
+                        Record your most energetic voice-over announcing the *Midnight In Pitory* drop, upload it, and submit the link below! The best voice will be **Featured** on the official website and social media.
+                    </p>
+                    
+                    <form id="voiceover-form" class="space-y-4">
+                        <div>
+                            <label for="fan-name" class="block text-sm font-medium text-gray-300 mb-1">Your Name/Handle</label>
+                            <input type="text" id="fan-name" required placeholder="S'bu The Voice" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-neon-red focus:border-neon-red text-white placeholder-gray-500 transition-all-300">
+                        </div>
+                        <div>
+                            <label for="audio-link" class="block text-sm font-medium text-gray-300 mb-1">Audio Link (SoundCloud, Drive, etc.)</label>
+                            <input type="url" id="audio-link" required placeholder="https://soundcloud.com/user/voiceover-link" class="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-lg focus:ring-neon-red focus:border-neon-red text-white placeholder-gray-500 transition-all-300">
+                        </div>
+                        <button type="submit" id="submit-voiceover-btn" class="w-full inline-flex items-center justify-center px-6 py-3 bg-red-700 text-white font-bold rounded-lg shadow-lg hover:bg-red-600 transition-all-300 transform hover:scale-[1.01] disabled:opacity-50 disabled:cursor-not-allowed">
+                            Submit Voiceover
+                        </button>
+                    </form>
+
+                    <div id="submission-message" class="text-gray-500 font-light text-center border-none mt-4">
+                        Submission status will appear here.
+                    </div>
+                </div>
+                
+                <!-- Display Featured Voiceover -->
+                <div class="lg:col-span-3 bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-neon-red/50 transition-all-300">
+                    <h3 class="text-2xl font-bold mb-4 text-white flex items-center">
+                        <svg data-lucide="award" class="w-6 h-6 mr-2 text-neon-red"></svg>
+                        Official Featured Voiceover
+                    </h3>
+                    <div id="featured-voiceover" class="text-gray-400 text-center font-normal">
+                        Loading featured voiceover...
+                    </div>
+                    <audio id="featured-audio-player" controls class="w-full mt-4 rounded-lg bg-gray-900 shadow-xl hidden transition-all-300"></audio>
+                    <p id="featured-by" class="text-sm text-neon-red mt-2 text-right font-medium hidden">Featured by:</p>
+                </div>
+
+                <!-- Other Track Placeholders -->
+                <div class="lg:col-span-1 bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-gray-700 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <h3 class="text-2xl font-bold mb-3 text-white">Bacardi New Age</h3>
+                    <p class="text-gray-400 mb-4">A signature track defining the genre blend.</p>
+                    <div class="aspect-square bg-gray-900 flex items-center justify-center rounded-lg overflow-hidden transition-all-300">
+                        <!-- THEMED PLACEHOLDER IMAGE 1 -->
+                        <img src="https://placehold.co/600x600/1F2937/E60000?text=BACARDI+NEW+AGE" alt="Bacardi New Age Cover Art" class="w-full h-full object-cover transition-all-300 hover:scale-[1.03]">
+                    </div>
+                    <a href="#" class="mt-4 block text-center text-sm font-medium text-neon-red hover:text-red-400 transition-all-300">Listen on Audiomack</a>
+                </div>
+
+                <div class="lg:col-span-1 bg-gray-800 p-6 rounded-xl shadow-2xl border-2 border-gray-700 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <h3 class="2xl font-bold mb-3 text-white">Bola</h3>
+                    <p class="text-gray-400 mb-4">A fan-favorite for the dance floor.</p>
+                    <div class="aspect-square bg-gray-900 flex items-center justify-center rounded-lg overflow-hidden transition-all-300">
+                        <!-- THEMED PLACEHOLDER IMAGE 2 -->
+                        <img src="https://placehold.co/600x600/000000/E60000?text=BOLA+feat.+ARTIST" alt="Bola Cover Art" class="w-full h-full object-cover transition-all-300 hover:scale-[1.03]">
+                    </div>
+                    <a href="#" class="mt-4 block text-center text-sm font-medium text-neon-red hover:text-red-400 transition-all-300">Download</a>
+                </div>
+                
+            </div>
+            
+            <div class="text-center mt-16">
+                 <a href="#contact" class="inline-flex items-center px-8 py-3 border border-neon-red text-neon-red font-semibold rounded-full hover:bg-neon-red hover:text-gray-900 transition-all-300 transform hover:-translate-y-1">
+                    See Full Discography
+                    <svg data-lucide="arrow-right" class="w-5 h-5 ml-2"></svg>
+                </a>
+            </div>
+        </section>
+
+        <div class="border-t border-gray-700/50 my-10"></div>
+
+        <!-- Biography / About Section (Includes AI Bio Writer Feature) -->
+        <section id="bio" class="py-20 px-4 sm:px-6 lg:px-8 content-section rounded-xl">
+            <div class="lg:grid lg:grid-cols-3 lg:gap-12 items-start">
+                <div class="lg:col-span-1 mb-8 lg:mb-0">
+                    <h2 class="text-5xl font-extrabold mb-4 text-white">Biography</h2>
+                    <p class="text-xl font-medium text-neon-red">The Architect of New Age Pitory Sound.</p>
+                    <!-- UPDATED: Placeholder for a more aesthetic, dark-themed photo -->
+                    <img src="https://placehold.co/400x550/0A0A0A/E60000?text=Djy+Xapzin+Press+Photo" alt="Djy Xapzin Press Photo" class="mt-8 rounded-xl shadow-2xl w-full max-w-sm lg:max-w-none mx-auto lg:mx-0 transition-all-300 hover:shadow-neon-red">
+                </div>
+                <div class="lg:col-span-2 space-y-6 text-lg">
+                    <div class="bg-gray-800/80 p-8 rounded-xl shadow-xl border border-gray-700 transition-all-300">
+                        <p class="leading-relaxed" id="core-bio-text">
+                            **Djy Xapzin** is a dynamic South African DJ and producer known for pioneering the **"New Age Bacardi"** sound, a thrilling blend of the soulful rhythms of **Amapiano** and the signature, raw, bass-heavy drum patterns of Pretoria's iconic **Bacardi house**. Hailing from **Pitory (Pretoria)**, his music is a high-energy reflection of the street culture that gave birth to both genres. With signature tracks like **"Bacardi New Age,"** Djy Xapzin is at the forefront of the genre fusion that is captivating dance floors across Mzansi and beyond.
+                        </p>
+                    </div>
+
+                    <!-- AI Bio Writer Section -->
+                    <div class="bg-gray-800 p-6 rounded-xl shadow-xl border border-neon-red/50 transition-all-300">
+                        <h3 class="text-xl font-bold mb-3 text-neon-red flex items-center">
+                            <svg data-lucide="sparkles" class="w-5 h-5 mr-2"></svg>
+                            AI Pitch Generator
+                        </h3>
+                        <p class="text-gray-400 text-sm mb-4">
+                            Generate a short, powerful press pitch using the text above, perfect for event flyers or social media.
+                        </p>
+                        <button id="generate-bio-btn" class="inline-flex items-center justify-center px-4 py-2 bg-red-700 text-white font-semibold rounded-lg shadow-lg hover:bg-red-600 transition-all-300 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.01]">
+                            ✨ Generate Quick Pitch
+                        </button>
+                        <div id="generated-bio-output" class="text-gray-400 text-base font-normal">
+                            Your generated pitch will appear here.
+                        </div>
+                    </div>
+
+                    <p class="text-gray-300 leading-relaxed">
+                        Growing up in the electric atmosphere of Pretoria's townships, Xapzin was initially immersed in the fast, gritty energy of traditional Bacardi house. When the Amapiano wave swept South Africa, he recognized the opportunity to slow down the Bacardi tempo, inject the irresistible bounce of the log drum, and maintain the distinct, sharp percussion that is the Bacardi signature. This synthesis resulted in a sound that honors the past while pushing the boundaries of contemporary Amapiano.
+                    </p>
+                    <p class="text-gray-300 leading-relaxed">
+                        His vision is clear: to take the uniquely Pitory-rooted Bacardi-Amapiano sound to a global stage. Every set and every production is a powerful statement—a testament to the creativity and resilience of South African dance music.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <div class="border-t border-gray-700/50 my-10"></div>
+
+        <!-- Contact & EPK Section -->
+        <section id="contact" class="py-20 px-4 sm:px-6 lg:px-8 content-section rounded-xl mb-10">
+            <h2 class="text-5xl font-extrabold mb-12 text-center text-white">Contact & EPK</h2>
+            
+            <div class="grid md:grid-cols-3 gap-8 text-center">
+                <!-- Booking Card -->
+                <div class="p-8 bg-gray-800 rounded-xl shadow-xl border border-neon-red/20 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <svg data-lucide="calendar-check" class="w-10 h-10 mx-auto mb-4 text-neon-red"></svg>
+                    <h3 class="text-2xl font-bold mb-2 text-white">Booking Enquiries</h3>
+                    <p class="text-gray-400 mb-4">For all gig and performance requests.</p>
+                    <a href="mailto:kungoane114@gmail.com" class="text-neon-red font-medium hover:text-red-400 transition-all-300">kungoane114@gmail.com</a>
+                </div>
+
+                <!-- Press & Management Card -->
+                <div class="p-8 bg-gray-800 rounded-xl shadow-xl border border-neon-red/20 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <svg data-lucide="mail" class="w-10 h-10 mx-auto mb-4 text-neon-red"></svg>
+                    <h3 class="2xl font-bold mb-2 text-white">Press & Management</h3>
+                    <p class="text-gray-400 mb-4">For interviews, features, and media.</p>
+                    <a href="mailto:therealxapzin@gmail.com" class="text-neon-red font-medium hover:text-red-400 transition-all-300">therealxapzin@gmail.com</a>
+                </div>
+
+                <!-- EPK / Assets Card -->
+                <div class="p-8 bg-gray-800 rounded-xl shadow-xl border border-neon-red/20 hover:border-neon-red transition-all-300 transform hover:-translate-y-1">
+                    <svg data-lucide="download" class="w-10 h-10 mx-auto mb-4 text-neon-red"></svg>
+                    <h3 class="2xl font-bold mb-2 text-white">Download Press Kit</h3>
+                    <p class="text-gray-400 mb-4">Bio, high-res photos, and press materials.</p>
+                    <a href="#" class="inline-flex items-center px-4 py-2 bg-red-700 text-white font-semibold rounded-lg hover:bg-red-600 transition-all-300 transform hover:scale-[1.01]">
+                        Download ZIP (15MB)
+                    </a>
+                </div>
+            </div>
+
+            <!-- Social Media Links (Red Accent) -->
+            <div class="mt-16 text-center">
+                <h3 class="text-3xl font-bold mb-6 text-white">Follow Djy Xapzin</h3>
+                <div class="flex justify-center space-x-6">
+                    <!-- Instagram -->
+                    <a href="#" target="_blank" class="p-4 bg-gray-800 rounded-full hover:bg-red-700 hover:text-white transition-all-300 shadow-lg border border-gray-700 hover:shadow-neon-red">
+                        <svg data-lucide="instagram" class="w-7 h-7 text-white hover:text-white"></svg>
+                    </a>
+                    <!-- Spotify -->
+                    <a href="#" target="_blank" class="p-4 bg-gray-800 rounded-full hover:bg-red-700 hover:text-white transition-all-300 shadow-lg border border-gray-700 hover:shadow-neon-red">
+                        <svg data-lucide="music" class="w-7 h-7 text-white hover:text-white"></svg>
+                    </a>
+                    <!-- TikTok -->
+                    <a href="#" target="_blank" class="p-4 bg-gray-800 rounded-full hover:bg-red-700 hover:text-white transition-all-300 shadow-lg border border-gray-700 hover:shadow-neon-red">
+                        <svg data-lucide="camera" class="w-7 h-7 text-white hover:text-white"></svg>
+                    </a>
+                    <!-- YouTube -->
+                    <a href="#" target="_blank" class="p-4 bg-gray-800 rounded-full hover:bg-red-700 hover:text-white transition-all-300 shadow-lg border border-gray-700 hover:shadow-neon-red">
+                        <svg data-lucide="youtube" class="w-7 h-7 text-white hover:text-white"></svg>
+                    </a>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-900/90 py-8 border-t border-neon-red/20 backdrop-blur-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-gray-500">
+            &copy; <span id="year"></span> Djy Xapzin. All Rights Reserved.
+        </div>
+    </footer>
+</body>
+</html>
